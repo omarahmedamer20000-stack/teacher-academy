@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>إدارة الدروس | Teacher Academy</title>
+  <link rel="stylesheet" href="css/style.css">
+
+  <style>
+    body {
+      background: #f4f7fc;
+      color: #17233d;
+      font-family: Arial, sans-serif;
+    }
+
+    .dashboard {
+      max-width: 950px;
+      margin: 30px auto;
+      padding: 20px;
+    }
+
+    .card {
+      background: white;
+      padding: 25px;
+      border-radius: 15px;
+      margin-bottom: 20px;
+      box-shadow: 0 4px 15px #0000000d;
+    }
+
+    input, textarea, select {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 13px;
+      margin: 10px 0;
+      border: 1px solid #dce3ed;
+      border-radius: 8px;
+      font-size: 15px;
+    }
+
+    textarea {
+      min-height: 100px;
+    }
+
+    button {
+      background: #1765ad;
+      color: white;
+      border: 0;
+      padding: 12px 22px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .lesson {
+      border: 1px solid #e1e8f0;
+      padding: 18px;
+      border-radius: 12px;
+      margin-top: 12px;
+    }
+
+    .status {
+      color: #53647c;
+      line-height: 1.8;
+    }
+
+    .back {
+      display: inline-block;
+      margin-bottom: 20px;
+    }
+  </style>
+</head>
+
+<body>
+
+<main class="dashboard">
+
+  <a class="back" href="teacher.html">العودة إلى لوحة المدرس</a>
+
+  <section class="card">
+    <h1>إدارة الدروس</h1>
+    <p>أضف الدروس التعليمية إلى كورساتك.</p>
+  </section>
+
+  <section class="card" id="teacherArea" hidden>
+
+    <h2>إضافة درس جديد</h2>
+
+    <form id="lessonForm">
+
+      <label for="courseSelect">اختر الكورس</label>
+      <select id="courseSelect" required>
+        <option value="">جارٍ تحميل الكورسات...</option>
+      </select>
+
+      <label for="lessonTitle">عنوان الدرس</label>
+      <input id="lessonTitle" type="text" required>
+
+      <label for="lessonContent">شرح الدرس</label>
+      <textarea id="lessonContent"></textarea>
+
+      <label for="videoUrl">رابط الفيديو</label>
+      <input id="videoUrl" type="url" placeholder="https://...">
+
+      <label for="pdfUrl">رابط ملف PDF</label>
+      <input id="pdfUrl" type="url" placeholder="https://...">
+
+      <button type="submit">إضافة الدرس</button>
+
+    </form>
+
+    <p id="formMessage" class="status"></p>
+
+  </section>
+
+  <section class="card" id="lessonsArea" hidden>
+    <h2>دروس الكورس</h2>
+    <div id="lessonsList" class="status">
+      اختر كورسًا لعرض دروسه.
+    </div>
+  </section>
+
+  <p id="pageMessage" class="status"></p>
+
+</main>
+
+<script type="module">
+  import { supabase } from './js/supabase.js';
+
+  const teacherArea = document.getElementById('teacherArea');
+  const lessonsArea = document.getElementById('lessonsArea');
+  const courseSelect = document.getElementById('courseSelect');
+  const lessonsList = document.getElementById('lessonsList');
+  const formMessage = document.getElementById('formMessage');
+  const pageMessage = document.getElementById('pageMessage');
+
+  let currentUser = null;
+
+  async function initialize() {
+    const { data: authData } = await supabase.auth.getUser();
+
+    if (!authData.user) {
+      window.location.href = 'login.html';
+      return;
+    }
+
+    currentUser = authData.user;
+
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', currentUser.id)
+      .single();
+
+    if (error || profile.role !== 'teacher') {
+      pageMessage.textContent = 'هذه الصفحة مخصصة للمدرسين فقط.';
+      return;
+    }
+
+    teacherArea.hidden = false;
+    lessonsArea.hidden = false;
+
+    await loadCourses();
+  }
+
+  async function loadCourses() {
+    const { data, error } = await supabase
+      .from('courses')
+      .select('id, title')
+      .eq('teacher_id', currentUser.id);
+
+    courseSelect.innerHTML = '';
+
+    if (error || !data || data.length === 0) {
+      courseSelect.innerHTML =
+        '<option value="">لا توجد كورسات حتى الآن</option>';
+      lessonsList.textContent = 'أضف كورسًا أولًا من لوحة المدرس.';
+      return;
+    }
+
+    courseSelect.innerHTML =
+      '<option value="">اختر الكورس</option>';
+
+    data.forEach(course => {
+      const option = document.createElement('option');
+      option.value = course.id;
+      option.textContent = course.title;
+      courseSelect.appendChild(option);
+    });
+  }
+
+  async function loadLessons() {
+    const courseId = courseSelect.value;
+
+    if (!courseId) {
+      lessonsList.textContent = 'اختر كورسًا لعرض دروسه.';
+      return;
+    }
+
+    lessonsList.textContent = 'جارٍ تحميل الدروس...';
+
+    const { data, error } = await supabase
+      .from('lessons')
+      .select('title, content, video_url, pdf_url, position, is_published')
+      .eq('course_id', courseId)
+      .order('position', { ascending: true });
+
+    if (error) {
+      lessonsList.textContent = 'تعذر تحميل الدروس: ' + error.message;
+      return;
+    }
+
+    if (!data || data.length === 0) {
+      lessonsList.textContent = 'لا توجد دروس في هذا الكورس حتى الآن.';
+      return;
+    }
+
+    lessonsList.innerHTML = '';
+
+    data.forEach((lesson, index) => {
+      const card = document.createElement('div');
+      card.className = 'lesson';
+
+      const title = document.createElement('h3');
+      title.textContent =
+        `الدرس ${index + 1}: ${lesson.title}`;
+
+      const content = document.createElement('p');
+      content.textContent = lesson.content || 'لا يوجد شرح إضافي.';
+
+      const status = document.createElement('p');
+      status.textContent = lesson.is_published
+        ? 'الحالة: منشور'
+        : 'الحالة: مسودة وغير منشور';
+
+      card.append(title, content, status);
+
+      if (lesson.video_url) {
+        const video = document.createElement('a');
+        video.href = lesson.video_url;
+        video.target = '_blank';
+        video.rel = 'noopener noreferrer';
+        video.textContent = 'مشاهدة الفيديو';
+        card.appendChild(video);
+      }
+
+      if (lesson.pdf_url) {
+        const pdf = document.createElement('a');
+        pdf.href = lesson.pdf_url;
+        pdf.target = '_blank';
+        pdf.rel = 'noopener noreferrer';
+        pdf.textContent = 'فتح ملف PDF';
+        pdf.style.marginRight = '15px';
+        card.appendChild(pdf);
+      }
+
+      lessonsList.appendChild(card);
+    });
+  }
+
+  courseSelect.addEventListener('change', loadLessons);
+
+  document.getElementById('lessonForm')
+    .addEventListener('submit', async (event) => {
+      event.preventDefault();
+
+      const courseId = courseSelect.value;
+      const title = document.getElementById('lessonTitle').value.trim();
+      const content = document.getElementById('lessonContent').value.trim();
+      const videoUrl = document.getElementById('videoUrl').value.trim();
+      const pdfUrl = document.getElementById('pdfUrl').value.trim();
+
+      if (!courseId || !title) {
+        formMessage.textContent = 'اختر الكورس واكتب عنوان الدرس.';
+        return;
+      }
+
+      formMessage.textContent = 'جارٍ حفظ الدرس...';
+
+      const { data: existingLessons, error: countError } = await supabase
+        .from('lessons')
+        .select('position')
+        .eq('course_id', courseId);
+
+      if (countError) {
+        formMessage.textContent = 'تعذر تحديد ترتيب الدرس: ' + countError.message;
+        return;
+      }
+
+      const nextPosition = existingLessons.reduce(
+        (max, item) => Math.max(max, Number(item.position) || 0),
+        0
+      ) + 1;
+
+      const { error } = await supabase
+        .from('lessons')
+        .insert({
+          course_id: courseId,
+          title,
+          content,
+          video_url: videoUrl || null,
+          pdf_url: pdfUrl || null,
+          position: nextPosition,
+          is_published: false
+        });
+
+      if (error) {
+        formMessage.textContent = 'تعذر إضافة الدرس: ' + error.message;
+        return;
+      }
+
+      formMessage.textContent = 'تم حفظ الدرس بنجاح كمسودة.';
+      document.getElementById('lessonForm').reset();
+
+      await loadLessons();
+    });
+
+  initialize();
+</script>
+
+</body>
+</html>
