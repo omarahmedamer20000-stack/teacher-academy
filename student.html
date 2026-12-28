@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>لوحة الطالب | Teacher Academy</title>
+  <link rel="stylesheet" href="css/style.css">
+
+  <style>
+    body {
+      background: #f4f7fc;
+      font-family: Arial, sans-serif;
+      margin: 0;
+      color: #17233d;
+    }
+
+    .dashboard {
+      max-width: 1000px;
+      margin: 35px auto;
+      padding: 20px;
+    }
+
+    .welcome {
+      background: linear-gradient(135deg, #10284f, #1765ad);
+      color: white;
+      padding: 30px;
+      border-radius: 18px;
+      margin-bottom: 25px;
+    }
+
+    .welcome h1 {
+      margin-top: 0;
+    }
+
+    .info-card, .courses-card {
+      background: white;
+      padding: 25px;
+      border-radius: 15px;
+      margin-bottom: 20px;
+      box-shadow: 0 4px 15px #0000000d;
+    }
+
+    .course-item {
+      border: 1px solid #e1e8f0;
+      padding: 18px;
+      border-radius: 12px;
+      margin-top: 12px;
+    }
+
+    .logout {
+      background: #d94343;
+      color: white;
+      border: 0;
+      padding: 12px 22px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 15px;
+    }
+
+    .status {
+      color: #53647c;
+      line-height: 1.8;
+    }
+  </style>
+</head>
+
+<body>
+
+  <main class="dashboard">
+
+    <section class="welcome">
+      <h1>مرحباً بك في أكاديميتك التعليمية</h1>
+      <p>مساحتك الخاصة لمتابعة الدروس والكورسات والامتحانات.</p>
+    </section>
+
+    <section class="info-card">
+      <h2>بيانات الطالب</h2>
+      <p>الاسم: <strong id="studentName">جارٍ التحميل...</strong></p>
+      <p>الصف الدراسي: <strong id="studentGrade">جارٍ التحميل...</strong></p>
+      <p>البريد الإلكتروني: <strong id="studentEmail">جارٍ التحميل...</strong></p>
+    </section>
+
+    <section class="courses-card">
+      <h2>كورساتي</h2>
+      <div id="coursesList" class="status">
+        جارٍ تحميل الكورسات...
+      </div>
+    </section>
+
+    <button id="logoutButton" class="logout">
+      تسجيل الخروج
+    </button>
+
+    <p id="pageMessage" class="status"></p>
+
+  </main>
+
+  <script type="module">
+    import { supabase } from './js/supabase.js';
+
+    const nameElement = document.getElementById('studentName');
+    const gradeElement = document.getElementById('studentGrade');
+    const emailElement = document.getElementById('studentEmail');
+    const coursesList = document.getElementById('coursesList');
+    const pageMessage = document.getElementById('pageMessage');
+
+    async function loadStudentDashboard() {
+      const { data: authData, error: authError } =
+        await supabase.auth.getUser();
+
+      if (authError || !authData.user) {
+        window.location.href = 'login.html';
+        return;
+      }
+
+      const user = authData.user;
+
+      emailElement.textContent = user.email || 'غير متوفر';
+
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('full_name, grade, role')
+        .eq('id', user.id)
+        .single();
+
+      if (profileError) {
+        nameElement.textContent = 'تعذر تحميل البيانات';
+        gradeElement.textContent = 'غير متوفر';
+        pageMessage.textContent = profileError.message;
+        return;
+      }
+
+      if (profile.role !== 'student') {
+        pageMessage.textContent = 'هذه الصفحة مخصصة لحسابات الطلاب.';
+        return;
+      }
+
+      nameElement.textContent = profile.full_name || 'طالب';
+      gradeElement.textContent = profile.grade || 'غير محدد';
+
+      const { data: enrollments, error: coursesError } = await supabase
+        .from('enrollments')
+        .select('course_id, courses(title, description)')
+        .eq('student_id', user.id);
+
+      if (coursesError) {
+        coursesList.textContent = 'تعذر تحميل الكورسات.';
+        return;
+      }
+
+      if (!enrollments || enrollments.length === 0) {
+        coursesList.textContent =
+          'لم تشترك في أي كورسات حتى الآن.';
+        return;
+      }
+
+      coursesList.innerHTML = '';
+
+      enrollments.forEach((item) => {
+        const course = item.courses;
+
+        if (!course) return;
+
+        const card = document.createElement('div');
+        card.className = 'course-item';
+
+        const title = document.createElement('h3');
+        title.textContent = course.title || 'كورس بدون عنوان';
+
+        const description = document.createElement('p');
+        description.textContent =
+          course.description || 'لا يوجد وصف لهذا الكورس.';
+
+        card.appendChild(title);
+        card.appendChild(description);
+        coursesList.appendChild(card);
+      });
+
+      if (!coursesList.children.length) {
+        coursesList.textContent = 'لا توجد كورسات متاحة للعرض.';
+      }
+    }
+
+    document.getElementById('logoutButton')
+      .addEventListener('click', async () => {
+        const { error } = await supabase.auth.signOut();
+
+        if (error) {
+          pageMessage.textContent = 'تعذر تسجيل الخروج: ' + error.message;
+          return;
+        }
+
+        window.location.href = 'login.html';
+      });
+
+    loadStudentDashboard();
+  </script>
+
+</body>
+</html>
